@@ -422,6 +422,13 @@ func fleetAffordance(cfg config.Config, spawnAvailable, githubAvailable bool) st
 		"/api/mcp/<name> removes one. It's stored fleet-wide in the brain and applied by regenerating mcp.json + " +
 		"restarting THIS sprite's sessions (so a NEW chat here picks it up); other sprites get it on their next " +
 		"boot/roll. Advise scoped/read-only keys for any token in the config (it lands in the 0644 mcp.json).")
+	if os.Getenv("JOURNEYS_API") != "" {
+		b.WriteString(" FLY.IO JOURNEYS: $JOURNEYS_API is the read-only Journeys API (journey metrics, failure " +
+			"codes, regional outcomes, classified runs), reached token-free through a gateway connector. Try " +
+			"`curl -fsS \"$JOURNEYS_API/journeys\"`, `$JOURNEYS_API/journeys/fly-deploy/failure-codes?range=7d`, " +
+			"`$JOURNEYS_API/runs?journey=fly-deploy&status=failed&limit=5`, `$JOURNEYS_API/runs/<id>`. Filters and " +
+			"paging: https://github.com/superfly/journeys#json-api.")
+	}
 	b.WriteString(" SCHEDULED TASKS (ROUTINES): the human can have you run per-sprite routines on a timer " +
 		"(e.g. 'every hour summarize the #eng Slack channel'). When they ask to SCHEDULE/ADD one, POST " +
 		"/api/tasks {\"name\":\"<short name>\",\"prompt\":\"<what to do each run — write it as instructions to " +
@@ -607,6 +614,10 @@ func main() {
 		}
 		dcancel()
 	}
+
+	jctx, jcancel := context.WithTimeout(context.Background(), 15*time.Second)
+	setupJourneys(jctx)
+	jcancel()
 
 	// Spawn capability (M4): live when a sprites token (env or brain) or a Sprites
 	// API gateway connector is available.

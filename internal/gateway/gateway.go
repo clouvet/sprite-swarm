@@ -162,6 +162,11 @@ func SpritesAPIBase(ctx context.Context, pinID string) string {
 			}
 			continue
 		}
+		// Unpinned: the org may have several custom_api connectors (Grafana,
+		// Journeys, …), so take the one fronting the Sprites API if there is one.
+		if strings.TrimRight(c.BaseAPIURL, "/") == strings.TrimRight(apiBase(), "/") {
+			return c.GatewayBase
+		}
 		if first == "" {
 			first = c.GatewayBase
 		}
