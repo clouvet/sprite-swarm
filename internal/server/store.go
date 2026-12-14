@@ -18,9 +18,10 @@ type SessionMeta struct {
 	LastMessage   string `json:"lastMessage"`
 	CreatedAt     int64  `json:"createdAt"`
 	LastMessageAt int64  `json:"lastMessageAt"`
-	Model         string `json:"model,omitempty"`    // chosen model ("" = CLI default)
-	Pinned        bool   `json:"pinned,omitempty"`   // human pinned this chat to the top of the list (per-sprite)
-	NoBackup      bool   `json:"noBackup,omitempty"` // opt this scratch chat OUT of transcript backup to the brain
+	Model         string `json:"model,omitempty"`      // chosen model ("" = CLI default)
+	Pinned        bool   `json:"pinned,omitempty"`     // human pinned this chat to the top of the list (per-sprite)
+	NoBackup      bool   `json:"noBackup,omitempty"`   // opt this scratch chat OUT of transcript backup to the brain
+	NameLocked    bool   `json:"nameLocked,omitempty"` // a chosen title: auto-retitling leaves it alone
 }
 
 // metaStore is an in-memory, JSON-file-backed session metadata store.
@@ -138,6 +139,26 @@ func (s *metaStore) SetPinned(id string, pinned bool) {
 	}
 	m.Pinned = pinned
 	s.saveLocked()
+}
+
+// SetNameLocked marks a session's name as chosen (true) or open to auto-retitling.
+func (s *metaStore) SetNameLocked(id string, locked bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m := s.byID[id]; m != nil {
+		m.NameLocked = locked
+		s.saveLocked()
+	}
+}
+
+// LockedName returns a session's name when it was chosen, not generated.
+func (s *metaStore) LockedName(id string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m := s.byID[id]; m != nil && m.NameLocked {
+		return m.Name, true
+	}
+	return "", false
 }
 
 // SetNoBackup opts a session in/out of transcript backup (creating the entry if
