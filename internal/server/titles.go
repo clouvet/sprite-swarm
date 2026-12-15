@@ -28,6 +28,10 @@ func (s *Server) retitle(w http.ResponseWriter, r *http.Request, id string) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if name, ok := s.store.LockedName(id); ok {
+		writeJSON(w, map[string]string{"name": name})
+		return
+	}
 	convo := s.readConversation(id, 3000)
 	if strings.TrimSpace(convo) == "" {
 		http.Error(w, "no conversation yet", http.StatusBadRequest)

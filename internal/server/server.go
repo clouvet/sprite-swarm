@@ -452,13 +452,14 @@ func (s *Server) serveSessionByID(w http.ResponseWriter, r *http.Request) {
 			Model    *string `json:"model"`    // pointer so "" (default model) is distinguishable from absent
 			Pinned   *bool   `json:"pinned"`   // pointer so false is distinguishable from absent
 			NoBackup *bool   `json:"noBackup"` // pointer so false (re-enable backup) is distinguishable from absent
+			LockName *bool   `json:"lockName"` // true: keep this name; auto-retitling skips the chat
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			http.Error(w, "invalid body", http.StatusBadRequest)
 			return
 		}
-		if body.Name == "" && body.Model == nil && body.Pinned == nil && body.NoBackup == nil {
-			http.Error(w, "name, model, pinned, or noBackup required", http.StatusBadRequest)
+		if body.Name == "" && body.Model == nil && body.Pinned == nil && body.NoBackup == nil && body.LockName == nil {
+			http.Error(w, "name, model, pinned, noBackup, or lockName required", http.StatusBadRequest)
 			return
 		}
 		if body.Name != "" {
@@ -472,6 +473,9 @@ func (s *Server) serveSessionByID(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.NoBackup != nil {
 			s.store.SetNoBackup(id, *body.NoBackup)
+		}
+		if body.LockName != nil {
+			s.store.SetNameLocked(id, *body.LockName)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:

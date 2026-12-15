@@ -370,7 +370,9 @@ func fleetAffordance(cfg config.Config, spawnAvailable, githubAvailable bool) st
 		"(to localhost:8080). It creates a new chat here, seeded with your message, that the human can open " +
 		"from the chat list; for a large payload write the JSON to a file and `curl -sX POST " +
 		"localhost:8080/api/sessions -d @<file>`. This is a NEW CHAT, not a new worker — never spawn a " +
-		"worker just to get a fresh conversation. ")
+		"worker just to get a fresh conversation. To RENAME a chat when the human asks, PATCH " +
+		"localhost:8080/api/sessions/<id> {\"name\":\"<title>\",\"lockName\":true} (the id is the last " +
+		"part of your cwd, chats/<id>); lockName keeps the automatic titles from replacing it. ")
 	b.WriteString("To GIVE THE HUMAN A FILE you produced — a report, export, generated document, etc. — " +
 		"WRITE IT to your working directory (cwd, a plain filename with no path). Loose files in your cwd " +
 		"appear in the chat's context panel under \"Created\" as downloads. Do NOT paste a long file's " +
