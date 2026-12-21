@@ -236,6 +236,24 @@ func fleetMemoryDir() string {
 	return filepath.Join(home, ".sprite-agent", "memory")
 }
 
+// memsyncBrain adapts a fleet.Brain to memsync.Store. It embeds the brain (so
+// Put/Get/List/Delete are promoted unchanged) and overrides only ListObjects to
+// translate fleet.ObjectInfo into memsync's own decoupled ObjectInfo — which keeps
+// the memsync package a leaf with no dependency on fleet.
+type memsyncBrain struct{ fleet.Brain }
+
+func (b memsyncBrain) ListObjects(ctx context.Context, prefix string) ([]memsync.ObjectInfo, error) {
+	objs, err := b.Brain.ListObjects(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]memsync.ObjectInfo, len(objs))
+	for i, o := range objs {
+		out[i] = memsync.ObjectInfo{Key: o.Key, ETag: o.ETag, Size: o.Size}
+	}
+	return out, nil
+}
+
 // taskSnippet makes a short single-line label from a dispatched task.
 func taskSnippet(task string) string {
 	s := strings.TrimSpace(strings.ReplaceAll(task, "\n", " "))
@@ -715,7 +733,7 @@ func main() {
 		// Frictionless shared memory: sync a local markdown dir with the brain so
 		// recording a learning is a plain file write and every sprite boots knowing
 		// what the fleet has learned (memsync pulls on boot, pushes on local change).
-		go memsync.Run(context.Background(), fleetSvc.Brain(), fleetMemoryDir(), cfg.AgentID)
+		go memsync.Run(context.Background(), memsyncBrain{fleetSvc.Brain()}, fleetMemoryDir(), cfg.AgentID)
 
 		// Durability: periodically mirror this sprite's chat transcripts to the brain,
 		// so a dead sprite's conversations (where discoveries are made) survive. Scratch

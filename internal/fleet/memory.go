@@ -64,10 +64,21 @@ func (s *Service) MemoryIndex(ctx context.Context) ([]MemoryHeader, error) {
 	if err != nil {
 		return nil, err
 	}
-	var headers []MemoryHeader
+
+	s.memMu.Lock()
+	defer s.memMu.Unlock()
+	if s.memCache == nil {
+		s.memCache = make(map[string]MemoryHeader)
+	}
+
+	present := make(map[string]bool, len(keys))
 	for _, k := range keys {
 		if !strings.HasSuffix(k, ".json") {
 			continue
+		}
+		present[k] = true
+		if _, ok := s.memCache[k]; ok {
+			continue // entries are immutable — never re-GET one we've already read
 		}
 		data, err := s.brain.Get(ctx, k)
 		if err != nil {
@@ -77,9 +88,20 @@ func (s *Service) MemoryIndex(ctx context.Context) ([]MemoryHeader, error) {
 		if json.Unmarshal(data, &e) != nil {
 			continue
 		}
-		headers = append(headers, MemoryHeader{
+		s.memCache[k] = MemoryHeader{
 			ID: e.ID, Author: e.Author, Title: e.Title, Tags: e.Tags, CreatedAt: e.CreatedAt,
-		})
+		}
+	}
+	// Drop headers for entries that have since been deleted from the brain.
+	for k := range s.memCache {
+		if !present[k] {
+			delete(s.memCache, k)
+		}
+	}
+
+	headers := make([]MemoryHeader, 0, len(s.memCache))
+	for _, h := range s.memCache {
+		headers = append(headers, h)
 	}
 	sort.Slice(headers, func(i, j int) bool { return headers[i].CreatedAt > headers[j].CreatedAt })
 	return headers, nil

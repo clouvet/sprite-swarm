@@ -28,9 +28,20 @@ const brainPrefix = "fleet/memory-fs/"
 // Store is the brain subset memsync needs (satisfied by the fleet brain).
 type Store interface {
 	List(ctx context.Context, prefix string) ([]string, error)
+	// ListObjects is List with per-object ETag, so pull can skip a GET for a peer
+	// file whose content hasn't changed since we last fetched it.
+	ListObjects(ctx context.Context, prefix string) ([]ObjectInfo, error)
 	Get(ctx context.Context, key string) ([]byte, error)
 	Put(ctx context.Context, key string, data []byte) error
 	Delete(ctx context.Context, key string) error
+}
+
+// ObjectInfo mirrors fleet.ObjectInfo (declared here to avoid importing the fleet
+// package): a listed key plus the ETag used for change detection.
+type ObjectInfo struct {
+	Key  string
+	ETag string
+	Size int64
 }
 
 // Run syncs dir with the brain until ctx is done (run in a goroutine). author is
@@ -48,26 +59,13 @@ func Run(ctx context.Context, store Store, dir, author string) {
 		return brainPrefix + filepath.ToSlash(strings.TrimPrefix(p, dir+sep))
 	}
 
+	// pulled remembers the ETag of each peer file we last downloaded, so a sweep
+	// re-GETs only the files that actually changed. Steady state (nobody edited
+	// their memory) costs a single LIST per tick, zero GETs — instead of GETting
+	// every peer file on every tick.
+	pulled := make(map[string]string)
 	pull := func() {
-		keys, err := store.List(ctx, brainPrefix)
-		if err != nil {
-			return
-		}
-		for _, k := range keys {
-			rel := strings.TrimPrefix(k, brainPrefix)
-			// Own namespace is locally authoritative — never overwrite it from the brain.
-			if rel == "" || rel == author+"/" || strings.HasPrefix(rel, author+"/") {
-				continue
-			}
-			data, err := store.Get(ctx, k)
-			if err != nil {
-				continue
-			}
-			p := filepath.Join(dir, filepath.FromSlash(rel))
-			_ = os.MkdirAll(filepath.Dir(p), 0o755)
-			_ = os.WriteFile(p, data, 0o644)
-		}
-		writeIndex(dir)
+		pullOnce(ctx, store, dir, author, pulled)
 	}
 	push := func(p string) {
 		if !strings.HasPrefix(p, ownPrefix) {
@@ -85,7 +83,8 @@ func Run(ctx context.Context, store Store, dir, author string) {
 		}
 	}
 
-	pull() // boot: inherit the fleet's learnings before anything else
+	pull()          // boot: inherit the fleet's learnings before anything else
+	writeIndex(dir) // ensure MEMORY.md exists even if there was nothing to pull
 
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -124,6 +123,56 @@ func Run(ctx context.Context, store Store, dir, author string) {
 		case <-w.Errors:
 		}
 	}
+}
+
+// pullOnce downloads every OTHER author's memory files into dir, skipping any whose
+// ETag matches what we last pulled (so an unchanged file costs no GET). pulled is the
+// caller-owned key->ETag cache, updated in place. Returns whether anything changed on
+// disk (so callers/tests can tell a no-op sweep from a real one). The local index is
+// regenerated only when something changed, since it's derived from the files on disk.
+func pullOnce(ctx context.Context, store Store, dir, author string, pulled map[string]string) bool {
+	objs, err := store.ListObjects(ctx, brainPrefix)
+	if err != nil {
+		return false
+	}
+	changed := false
+	present := make(map[string]bool, len(objs))
+	for _, o := range objs {
+		rel := strings.TrimPrefix(o.Key, brainPrefix)
+		// Own namespace is locally authoritative — never overwrite it from the brain.
+		if rel == "" || rel == author+"/" || strings.HasPrefix(rel, author+"/") {
+			continue
+		}
+		present[o.Key] = true
+		if prev, ok := pulled[o.Key]; ok && prev == o.ETag {
+			continue // unchanged since our last pull — skip the GET
+		}
+		data, err := store.Get(ctx, o.Key)
+		if err != nil {
+			continue
+		}
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			continue
+		}
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			continue
+		}
+		pulled[o.Key] = o.ETag
+		changed = true
+	}
+	// Forget ETags for keys that have disappeared from the brain, so if a key with
+	// the same name reappears later we re-download it. We don't delete the local
+	// copy — peer memory stays readable even after its author sprite is gone.
+	for k := range pulled {
+		if !present[k] {
+			delete(pulled, k)
+		}
+	}
+	if changed {
+		writeIndex(dir)
+	}
+	return changed
 }
 
 // writeIndex regenerates MEMORY.md: every memory file grouped by TOPIC category

@@ -97,12 +97,26 @@ type listBucketResult struct {
 	IsTruncated           bool   `xml:"IsTruncated"`
 	NextContinuationToken string `xml:"NextContinuationToken"`
 	Contents              []struct {
-		Key string `xml:"Key"`
+		Key  string `xml:"Key"`
+		ETag string `xml:"ETag"`
+		Size int64  `xml:"Size"`
 	} `xml:"Contents"`
 }
 
 func (b *connectorBrain) List(ctx context.Context, prefix string) ([]string, error) {
-	var keys []string
+	objs, err := b.ListObjects(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, len(objs))
+	for i, o := range objs {
+		keys[i] = o.Key
+	}
+	return keys, nil
+}
+
+func (b *connectorBrain) ListObjects(ctx context.Context, prefix string) ([]ObjectInfo, error) {
+	var objs []ObjectInfo
 	token := ""
 	for {
 		q := url.Values{}
@@ -129,12 +143,12 @@ func (b *connectorBrain) List(ctx context.Context, prefix string) ([]string, err
 			return nil, fmt.Errorf("brain list %s: parse: %w", prefix, err)
 		}
 		for _, c := range lr.Contents {
-			keys = append(keys, c.Key)
+			objs = append(objs, ObjectInfo{Key: c.Key, ETag: c.ETag, Size: c.Size})
 		}
 		if !lr.IsTruncated || lr.NextContinuationToken == "" {
 			break
 		}
 		token = lr.NextContinuationToken
 	}
-	return keys, nil
+	return objs, nil
 }

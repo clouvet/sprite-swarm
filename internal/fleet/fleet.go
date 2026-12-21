@@ -52,6 +52,14 @@ type Service struct {
 	fcBody       string
 	fcAt         time.Time
 	fcRefreshing bool
+
+	// Memory-index header cache: fleet/memory/ entries are immutable (append-only,
+	// collision-proof keys), so once we've read an entry's header we never need to
+	// GET it again. The index build LISTs the prefix each time (to notice new or
+	// deleted keys) but GETs only keys it hasn't cached — steady state is one LIST,
+	// zero GETs, instead of a GET per entry every refresh.
+	memMu    sync.Mutex
+	memCache map[string]MemoryHeader // brain key -> header
 }
 
 // New builds a Service backed by the brain. Prefers the gateway connector
