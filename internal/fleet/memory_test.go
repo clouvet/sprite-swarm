@@ -93,3 +93,45 @@ func TestMemorySurvivesRemoveAgent(t *testing.T) {
 		t.Fatalf("coordination entry should be gone after reap, got %+v", roster)
 	}
 }
+
+// TestMemoryIndexCachesImmutableEntries verifies the index GETs each entry body
+// only once: entries are immutable, so repeated index builds (every heartbeat tick
+// in production) must not re-fetch bodies already cached — only brand-new keys.
+func TestMemoryIndexCachesImmutableEntries(t *testing.T) {
+	brain := newFakeBrain()
+	now := time.Unix(90_000_000, 0)
+	a := newService(brain, config.Config{AgentID: "agent-a"})
+	a.now = func() time.Time { now = now.Add(time.Second); return now }
+	a.WriteMemory(context.Background(), "one", "body one", nil)
+	a.WriteMemory(context.Background(), "two", "body two", nil)
+
+	reader := newService(brain, config.Config{AgentID: "reader"})
+
+	// First build fetches both bodies.
+	brain.gets = 0
+	if idx, _ := reader.MemoryIndex(context.Background()); len(idx) != 2 {
+		t.Fatalf("want 2 headers, got %d", len(idx))
+	}
+	if brain.gets != 2 {
+		t.Fatalf("first index build: want 2 GETs, got %d", brain.gets)
+	}
+
+	// Second build: everything cached -> zero GETs.
+	brain.gets = 0
+	if idx, _ := reader.MemoryIndex(context.Background()); len(idx) != 2 {
+		t.Fatalf("want 2 headers on rebuild, got %d", len(idx))
+	}
+	if brain.gets != 0 {
+		t.Fatalf("cached index build: want 0 GETs, got %d", brain.gets)
+	}
+
+	// A new entry appears: only the new body is fetched.
+	a.WriteMemory(context.Background(), "three", "body three", nil)
+	brain.gets = 0
+	if idx, _ := reader.MemoryIndex(context.Background()); len(idx) != 3 {
+		t.Fatalf("want 3 headers, got %d", len(idx))
+	}
+	if brain.gets != 1 {
+		t.Fatalf("after one new entry: want 1 GET, got %d", brain.gets)
+	}
+}

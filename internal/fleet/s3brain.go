@@ -93,7 +93,19 @@ func (b *s3Brain) Delete(ctx context.Context, key string) error {
 }
 
 func (b *s3Brain) List(ctx context.Context, prefix string) ([]string, error) {
-	var keys []string
+	objs, err := b.ListObjects(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, len(objs))
+	for i, o := range objs {
+		keys[i] = o.Key
+	}
+	return keys, nil
+}
+
+func (b *s3Brain) ListObjects(ctx context.Context, prefix string) ([]ObjectInfo, error) {
+	var objs []ObjectInfo
 	paginator := s3.NewListObjectsV2Paginator(b.client, &s3.ListObjectsV2Input{
 		Bucket: aws.String(b.bucket),
 		Prefix: aws.String(prefix),
@@ -104,10 +116,18 @@ func (b *s3Brain) List(ctx context.Context, prefix string) ([]string, error) {
 			return nil, fmt.Errorf("list %s: %w", prefix, err)
 		}
 		for _, obj := range page.Contents {
-			if obj.Key != nil {
-				keys = append(keys, *obj.Key)
+			if obj.Key == nil {
+				continue
 			}
+			oi := ObjectInfo{Key: *obj.Key}
+			if obj.ETag != nil {
+				oi.ETag = *obj.ETag
+			}
+			if obj.Size != nil {
+				oi.Size = *obj.Size
+			}
+			objs = append(objs, oi)
 		}
 	}
-	return keys, nil
+	return objs, nil
 }
